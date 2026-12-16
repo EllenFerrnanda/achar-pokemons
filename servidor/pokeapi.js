@@ -1,6 +1,8 @@
 import { dicionarioTipos } from "./traducao.js";
 import { pokemonLideres } from "./lideres.js";
 const estagios = ['basico', 'estagio-1', 'estagio-2'];
+const quantidadePokemons = 1025;
+const tamanhoLote = 50;
 
 export const buscarPokemon = async (linkDoPokemon) => {
 
@@ -28,7 +30,7 @@ export const pokemonEntries = async () => {
         throw new Error(`Problema na pokedéx: ${response.status}`);
     } 
     const data = await response.json();
-    const lista = data.pokemon_entries.slice(0, 150);
+    const lista = data.pokemon_entries.slice(0, quantidadePokemons);
     return lista;
 }
 export const buscarEspecie = async (linkDaEspecie) => {
@@ -43,20 +45,35 @@ export const buscarEspecie = async (linkDaEspecie) => {
         evolutionChain: data.evolution_chain.url, 
         };
 };
-
+const montarPokemon = async (entrada) => {
+    const especie = await buscarEspecie(entrada.pokemon_species.url);
+    const pokemon = await buscarPokemon(especie.pokemonVariedade);
+    const cadeia = await buscarCadeiaComCache(especie.evolutionChain);
+    const andar = encontrarAndar(cadeia, entrada.pokemon_species.name, 0);
+    pokemon.estagio = estagios[andar];
+    return pokemon
+}
 export const buscarTodosPokemon = async () => {
     const entradas = await pokemonEntries(); 
-    const senhas = entradas.map(async (entrada) => {
-        const especie = await buscarEspecie(entrada.pokemon_species.url);
-        const pokemon = await buscarPokemon(especie.pokemonVariedade);  
-        const cadeia = await buscarCadeia(especie.evolutionChain);
-        const andar = encontrarAndar(cadeia, entrada.pokemon_species.name, 0);
-        pokemon.estagio = estagios[andar]; 
-        return pokemon; 
-    });
-        const pokemonReady = await Promise.all(senhas);
-        return pokemonReady;
+    const guardarPokemon = [];
+    for (let i = 0; i < entradas.length; i += tamanhoLote) {
+        const lote = entradas.slice(i, i + tamanhoLote);
+        const promessasLote = lote.map(montarPokemon);
+        const pokemonsLote = await Promise.all(promessasLote);
+        guardarPokemon.push(...pokemonsLote);
+        console.log(`Pokemon carregados: ${guardarPokemon.length}/${entradas.length}`);
+    }
+    return guardarPokemon;
 };
+
+const cacheCadeia = new Map();
+const buscarCadeiaComCache = (linkCadeia) => {
+    if (!cacheCadeia.has(linkCadeia)){
+        cacheCadeia.set(linkCadeia, buscarCadeia(linkCadeia));
+    }
+    return cacheCadeia.get(linkCadeia);
+}
+
 
 export const buscarCadeia = async (linkCadeia) => {
     const arvore = await fetch(linkCadeia);
@@ -64,7 +81,8 @@ export const buscarCadeia = async (linkCadeia) => {
         throw new Error (`Problema em Cadeia: ${arvore.status}`);
     }
     const data = await arvore.json();
-    return data.chain
+    return data.chain;
+    
 };
 
 const encontrarAndar = (no, nomeProcurado, andar) => {
